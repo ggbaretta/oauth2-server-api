@@ -1,0 +1,677 @@
+openapi: 3.0.3
+info:
+  title: Laravel API
+  description: API REST com autenticação OAuth2, 2FA, verificação de email e CRUD de usuários
+  version: 1.0.0
+  contact:
+    email: contato@seuapp.com
+
+servers:
+  - url: /api
+    description: API Server
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: João Silva
+        email:
+          type: string
+          format: email
+          example: joao@email.com
+        is_admin:
+          type: boolean
+          example: false
+        email_verified_at:
+          type: string
+          format: date-time
+          nullable: true
+        two_factor_enabled:
+          type: boolean
+          example: false
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    SuccessResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          nullable: true
+        data:
+          type: object
+          nullable: true
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+        errors:
+          type: object
+          nullable: true
+
+    AuthResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        data:
+          type: object
+          properties:
+            user:
+              $ref: '#/components/schemas/User'
+            access_token:
+              type: string
+            token_type:
+              type: string
+              example: Bearer
+
+    PaginatedUsers:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/User'
+            links:
+              type: object
+            meta:
+              type: object
+
+paths:
+  # Autenticação
+  /register:
+    post:
+      tags:
+        - Autenticação
+      summary: Registrar novo usuário
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - email
+                - password
+                - password_confirmation
+              properties:
+                name:
+                  type: string
+                  example: João Silva
+                email:
+                  type: string
+                  format: email
+                  example: joao@email.com
+                password:
+                  type: string
+                  format: password
+                  example: senha123
+                password_confirmation:
+                  type: string
+                  format: password
+                  example: senha123
+      responses:
+        '201':
+          description: Usuário registrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '422':
+          description: Dados inválidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /login:
+    post:
+      tags:
+        - Autenticação
+      summary: Login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: joao@email.com
+                password:
+                  type: string
+                  format: password
+                  example: senha123
+                two_factor_code:
+                  type: string
+                  example: "123456"
+                  description: Código 2FA (se ativo)
+      responses:
+        '200':
+          description: Login realizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Credenciais inválidas
+        '403':
+          description: 2FA necessário
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  message:
+                    type: string
+                    example: Código 2FA necessário
+                  errors:
+                    type: object
+                    properties:
+                      two_factor_required:
+                        type: boolean
+                        example: true
+
+  /logout:
+    post:
+      tags:
+        - Autenticação
+      summary: Logout
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Logout realizado
+        '401':
+          description: Não autenticado
+
+  /me:
+    get:
+      tags:
+        - Autenticação
+      summary: Dados do usuário autenticado
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Dados do usuário
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/User'
+        '401':
+          description: Não autenticado
+
+  # Verificação de Email
+  /email/verify/{id}/{hash}:
+    get:
+      tags:
+        - Verificação de Email
+      summary: Verificar email (link do email)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: hash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Email verificado
+        '400':
+          description: Link inválido
+
+  /email/send-verification:
+    post:
+      tags:
+        - Verificação de Email
+      summary: Enviar email de verificação
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Email enviado
+        '400':
+          description: Email já verificado
+
+  /email/resend:
+    post:
+      tags:
+        - Verificação de Email
+      summary: Reenviar email de verificação
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Email reenviado
+        '400':
+          description: Email já verificado
+
+  # 2FA
+  /2fa/enable:
+    post:
+      tags:
+        - 2FA
+      summary: Iniciar ativação do 2FA
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Secret e QR Code gerados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      secret:
+                        type: string
+                        example: JBSWY3DPEHPK3PXP
+                      qr_code_url:
+                        type: string
+        '400':
+          description: 2FA já ativado
+
+  /2fa/confirm:
+    post:
+      tags:
+        - 2FA
+      summary: Confirmar ativação do 2FA
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+              properties:
+                code:
+                  type: string
+                  example: "123456"
+      responses:
+        '200':
+          description: 2FA ativado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      recovery_codes:
+                        type: array
+                        items:
+                          type: string
+        '422':
+          description: Código inválido
+
+  /2fa/disable:
+    post:
+      tags:
+        - 2FA
+      summary: Desativar 2FA
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+              properties:
+                code:
+                  type: string
+                  description: Código TOTP ou recovery code
+      responses:
+        '200':
+          description: 2FA desativado
+        '422':
+          description: Código inválido
+
+  /2fa/recovery-codes:
+    post:
+      tags:
+        - 2FA
+      summary: Regenerar códigos de recuperação
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+              properties:
+                code:
+                  type: string
+                  example: "123456"
+      responses:
+        '200':
+          description: Novos códigos gerados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      recovery_codes:
+                        type: array
+                        items:
+                          type: string
+
+  # Usuários
+  /users:
+    get:
+      tags:
+        - Usuários
+      summary: Listar usuários
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: search
+          in: query
+          description: Busca por nome/email
+          schema:
+            type: string
+        - name: sort
+          in: query
+          description: Campo para ordenação
+          schema:
+            type: string
+            enum: [id, name, email, created_at, updated_at]
+        - name: direction
+          in: query
+          description: Direção
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: per_page
+          in: query
+          description: Itens por página
+          schema:
+            type: integer
+            default: 15
+      responses:
+        '200':
+          description: Lista de usuários
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedUsers'
+        '401':
+          description: Não autenticado
+        '403':
+          description: Email não verificado
+
+    post:
+      tags:
+        - Usuários
+      summary: Criar usuário (Admin)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - email
+                - password
+              properties:
+                name:
+                  type: string
+                  example: Maria Silva
+                email:
+                  type: string
+                  format: email
+                  example: maria@email.com
+                password:
+                  type: string
+                  format: password
+                  example: senha123
+      responses:
+        '201':
+          description: Usuário criado
+        '403':
+          description: Acesso negado
+        '422':
+          description: Dados inválidos
+
+  /users/{id}:
+    get:
+      tags:
+        - Usuários
+      summary: Ver usuário
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Dados do usuário
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/User'
+        '403':
+          description: Acesso negado
+        '404':
+          description: Não encontrado
+
+    put:
+      tags:
+        - Usuários
+      summary: Atualizar usuário
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  example: Novo Nome
+                email:
+                  type: string
+                  format: email
+                  example: novo@email.com
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Usuário atualizado
+        '403':
+          description: Acesso negado
+        '422':
+          description: Dados inválidos
+
+    delete:
+      tags:
+        - Usuários
+      summary: Mover usuário para lixeira (Admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Usuário movido para lixeira
+        '403':
+          description: Acesso negado
+
+  /users-trashed:
+    get:
+      tags:
+        - Usuários
+      summary: Listar usuários na lixeira (Admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            default: 15
+      responses:
+        '200':
+          description: Lista de usuários na lixeira
+        '403':
+          description: Acesso negado
+
+  /users/{id}/restore:
+    post:
+      tags:
+        - Usuários
+      summary: Restaurar usuário da lixeira (Admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Usuário restaurado
+        '403':
+          description: Acesso negado
+
+  /users/{id}/force:
+    delete:
+      tags:
+        - Usuários
+      summary: Excluir usuário permanentemente (Admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Usuário excluído permanentemente
+        '403':
+          description: Acesso negado
+
+tags:
+  - name: Autenticação
+    description: Registro, login e logout
+  - name: Verificação de Email
+    description: Verificação de email do usuário
+  - name: 2FA
+    description: Autenticação de dois fatores
+  - name: Usuários
+    description: CRUD de usuários
